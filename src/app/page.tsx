@@ -1,65 +1,172 @@
+import Link from "next/link";
 import Image from "next/image";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getPublicAgent } from "@/lib/get-agent";
+import { formatPrice, PROVINCES, LISTING_TYPE_LABEL, PROPERTY_TYPE_LABEL } from "@/lib/format";
+import type { Property, PropertyPhoto } from "@/lib/types";
+import LineButton from "@/components/line-button";
 
-export default function Home() {
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ province?: string; listing_type?: string; property_type?: string }>;
+}) {
+  const { province, listing_type, property_type } = await searchParams;
+
+  const agent = await getPublicAgent();
+  const admin = createAdminClient();
+  let query = admin
+    .from("properties")
+    .select("*")
+    .eq("status", "available")
+    .order("created_at", { ascending: false });
+
+  if (province) query = query.eq("province", province);
+  if (listing_type) query = query.eq("listing_type", listing_type);
+  if (property_type) query = query.eq("property_type", property_type);
+
+  const { data: properties } = await query;
+  const rows = (properties ?? []) as Property[];
+
+  const ids = rows.map((p) => p.id);
+  const { data: photos } = ids.length
+    ? await admin
+        .from("property_photos")
+        .select("*")
+        .in("property_id", ids)
+        .order("display_order", { ascending: true })
+    : { data: [] as PropertyPhoto[] };
+
+  const coverByProperty = new Map<string, string>();
+  for (const photo of (photos ?? []) as PropertyPhoto[]) {
+    if (!coverByProperty.has(photo.property_id)) {
+      coverByProperty.set(photo.property_id, photo.url);
+    }
+  }
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
+    <main className="min-h-screen bg-paper">
+      <header className="border-b border-line bg-surface">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-5">
+          <span className="font-display text-lg font-semibold text-ink">
+            บ้านและที่ดิน
+          </span>
+          <Link
+            href="/login"
+            className="text-sm font-medium text-ink-soft hover:text-accent-strong"
+          >
+            สำหรับนายหน้า
+          </Link>
+        </div>
+      </header>
+
+      <section className="border-b border-line bg-surface">
+        <div className="mx-auto max-w-5xl px-6 py-10">
+          <h1 className="mb-2 font-display text-3xl font-semibold text-ink text-balance">
+            ทรัพย์คุณภาพ ดูได้ทุกจังหวัด นัดดูบ้านออนไลน์ได้ทันที
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <p className="mb-6 text-sm leading-6 text-ink-soft">
+            อยู่ไกลก็ดูทรัพย์ได้ — วิดีโอทัวร์ รูป 360° แผนที่ และนัดหมายออนไลน์
           </p>
+
+          <form className="flex flex-wrap gap-3">
+            <select
+              name="province"
+              defaultValue={province ?? ""}
+              className="rounded-md border border-line bg-paper px-3 py-2 text-sm text-ink"
+            >
+              <option value="">ทุกจังหวัด</option>
+              {PROVINCES.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+            <select
+              name="listing_type"
+              defaultValue={listing_type ?? ""}
+              className="rounded-md border border-line bg-paper px-3 py-2 text-sm text-ink"
+            >
+              <option value="">ขาย/เช่า</option>
+              {Object.entries(LISTING_TYPE_LABEL).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <select
+              name="property_type"
+              defaultValue={property_type ?? ""}
+              className="rounded-md border border-line bg-paper px-3 py-2 text-sm text-ink"
+            >
+              <option value="">ทุกประเภท</option>
+              {Object.entries(PROPERTY_TYPE_LABEL).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="submit"
+              className="rounded-md bg-ink px-5 py-2 text-sm font-medium text-paper transition-colors hover:bg-accent-strong"
+            >
+              ค้นหา
+            </button>
+          </form>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+      </section>
+
+      <section className="mx-auto max-w-5xl px-6 py-10">
+        {rows.length === 0 ? (
+          <p className="py-16 text-center text-sm text-ink-faint">
+            ยังไม่มีทรัพย์ตามเงื่อนไขนี้
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {rows.map((property) => (
+              <Link
+                key={property.id}
+                href={`/property/${property.slug}`}
+                className="group overflow-hidden rounded-xl border border-line bg-surface shadow-soft transition-shadow hover:shadow-soft-lg"
+              >
+                <div className="relative aspect-[4/3] bg-line">
+                  {coverByProperty.has(property.id) ? (
+                    <Image
+                      src={coverByProperty.get(property.id)!}
+                      alt={property.title}
+                      fill
+                      className="object-cover transition-transform group-hover:scale-105"
+                    />
+                  ) : (
+                    <div className="flex h-full items-center justify-center text-xs text-ink-faint">
+                      ไม่มีรูปภาพ
+                    </div>
+                  )}
+                  <span className="absolute left-3 top-3 rounded-full bg-ink/80 px-2.5 py-1 text-[11px] font-medium text-paper">
+                    {LISTING_TYPE_LABEL[property.listing_type]}
+                  </span>
+                </div>
+                <div className="p-4">
+                  <p className="mb-1 font-display text-base font-semibold text-ink line-clamp-1">
+                    {property.title}
+                  </p>
+                  <p className="mb-2 text-xs text-ink-faint">
+                    {PROPERTY_TYPE_LABEL[property.property_type]} · {property.province}
+                  </p>
+                  <p className="font-display text-lg font-semibold text-accent-strong">
+                    {formatPrice(property.price)}
+                    {property.listing_type === "rent" && (
+                      <span className="text-xs font-normal text-ink-faint"> /เดือน</span>
+                    )}
+                  </p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <LineButton lineId={agent?.line_id} />
+    </main>
   );
 }
