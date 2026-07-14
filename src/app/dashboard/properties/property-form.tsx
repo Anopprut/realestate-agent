@@ -33,11 +33,9 @@ function Field({
 
 export default function PropertyForm({
   mode,
-  agentId,
   property,
 }: {
   mode: "new" | "edit";
-  agentId?: string;
   property?: Property;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +51,7 @@ export default function PropertyForm({
         startTransition(async () => {
           const result =
             mode === "new"
-              ? await createProperty(agentId!, formData)
+              ? await createProperty(formData)
               : await updateProperty(property!.id, formData);
           if (result?.error) {
             setError(result.error);

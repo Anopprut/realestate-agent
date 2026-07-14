@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { sql } from "@/lib/db";
 
 export async function POST(request: Request) {
   const body = await request.json();
@@ -27,31 +27,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "invalid date/time" }, { status: 400 });
   }
 
-  const admin = createAdminClient();
-  const { data: property } = await admin
-    .from("properties")
-    .select("id, agent_id")
-    .eq("slug", propertySlug)
-    .maybeSingle();
-
+  const properties = await sql`select id from properties where slug = ${propertySlug} limit 1`;
+  const property = properties[0] as { id: string } | undefined;
   if (!property) {
     return NextResponse.json({ error: "property not found" }, { status: 404 });
   }
 
-  const { error } = await admin.from("viewing_bookings").insert({
-    agent_id: property.agent_id,
-    property_id: property.id,
-    name,
-    phone,
-    email,
-    note,
-    requested_at: requestedDate.toISOString(),
-    status: "pending",
-  });
-
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
+  await sql`
+    insert into viewing_bookings (property_id, name, phone, email, note, requested_at, status)
+    values (${property.id}, ${name}, ${phone}, ${email}, ${note}, ${requestedDate.toISOString()}, 'pending')
+  `;
 
   return NextResponse.json({ ok: true });
 }

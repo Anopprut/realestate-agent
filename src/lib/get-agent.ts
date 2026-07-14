@@ -1,45 +1,19 @@
-import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { sql } from "@/lib/db";
 
-export type Agent = {
-  id: string;
-  owner_id: string;
+export type AgentProfile = {
+  id: number;
   display_name: string;
   phone: string | null;
   line_id: string | null;
   bio: string | null;
   avatar_url: string | null;
-  created_at: string;
+  updated_at: string;
 };
 
-// Returns the agent profile owned by the signed-in user, or null if they
-// haven't created one yet. Each user owns exactly one agent profile.
-export async function getAgentForCurrentUser(): Promise<Agent | null> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
-
-  const { data } = await supabase
-    .from("agents")
-    .select("*")
-    .eq("owner_id", user.id)
-    .maybeSingle();
-
-  return data;
-}
-
-// This is a single-agent deployment (one broker's own site), so the public
-// pages just show whichever agent profile was created first.
-export async function getPublicAgent(): Promise<Agent | null> {
-  const admin = createAdminClient();
-  const { data } = await admin
-    .from("agents")
-    .select("*")
-    .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
-
-  return data;
+// Single-tenant app: there is always exactly one agent_profile row (id=1),
+// seeded by the schema migration. Used by both public pages and the
+// dashboard — there's no per-user scoping anymore.
+export async function getAgentProfile(): Promise<AgentProfile> {
+  const rows = await sql`select * from agent_profile where id = 1`;
+  return rows[0] as AgentProfile;
 }

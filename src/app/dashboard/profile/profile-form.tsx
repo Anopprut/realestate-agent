@@ -3,12 +3,12 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { updateAgentProfile } from "../actions";
-import type { Agent } from "@/lib/get-agent";
+import type { AgentProfile } from "@/lib/get-agent";
 
 const inputClass =
   "rounded-md border border-line bg-paper px-3 py-2.5 text-sm text-ink outline-none transition-colors placeholder:text-ink-faint focus:border-accent focus:ring-2 focus:ring-accent-soft";
 
-export default function ProfileForm({ agent }: { agent: Agent }) {
+export default function ProfileForm({ agent }: { agent: AgentProfile }) {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -20,7 +20,7 @@ export default function ProfileForm({ agent }: { agent: Agent }) {
         setError(null);
         setSaved(false);
         startTransition(async () => {
-          const result = await updateAgentProfile(agent.id, formData);
+          const result = await updateAgentProfile(formData);
           if (result?.error) {
             setError(result.error);
           } else {

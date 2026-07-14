@@ -1,7 +1,6 @@
-import { notFound, redirect } from "next/navigation";
-import { getAgentForCurrentUser } from "@/lib/get-agent";
-import { createClient } from "@/lib/supabase/server";
-import type { Property, PropertyPhoto } from "@/lib/types";
+import { notFound } from "next/navigation";
+import { sql } from "@/lib/db";
+import { mapProperty, type PropertyPhoto } from "@/lib/types";
 import PropertyForm from "../property-form";
 import PhotoManager from "./photo-manager";
 
@@ -11,23 +10,14 @@ export default async function EditPropertyPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const agent = await getAgentForCurrentUser();
-  if (!agent) redirect("/dashboard");
 
-  const supabase = await createClient();
-  const { data: property } = await supabase
-    .from("properties")
-    .select("*")
-    .eq("id", id)
-    .maybeSingle<Property>();
+  const propertyRows = await sql`select * from properties where id = ${id} limit 1`;
+  if (propertyRows.length === 0) notFound();
+  const property = mapProperty(propertyRows[0] as Record<string, unknown>);
 
-  if (!property) notFound();
-
-  const { data: photos } = await supabase
-    .from("property_photos")
-    .select("*")
-    .eq("property_id", id)
-    .order("display_order", { ascending: true });
+  const photos = await sql`
+    select * from property_photos where property_id = ${id} order by display_order asc
+  `;
 
   return (
     <div className="flex max-w-2xl flex-col gap-8">
@@ -45,7 +35,7 @@ export default async function EditPropertyPage({
 
       <section className="rounded-xl border border-line bg-surface p-5 shadow-soft">
         <h2 className="mb-3 text-sm font-semibold text-ink">รูปภาพ</h2>
-        <PhotoManager propertyId={property.id} initialPhotos={(photos ?? []) as PropertyPhoto[]} />
+        <PhotoManager propertyId={property.id} initialPhotos={photos as PropertyPhoto[]} />
       </section>
 
       <section className="rounded-xl border border-line bg-surface p-5 shadow-soft">

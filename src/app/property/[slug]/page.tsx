@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { sql } from "@/lib/db";
 import {
   formatPrice,
   LISTING_TYPE_LABEL,
@@ -8,12 +8,15 @@ import {
   PROPERTY_STATUS_LABEL,
 } from "@/lib/format";
 import { toEmbedUrl, googleMapsEmbedUrl } from "@/lib/embed";
-import { getPublicAgent } from "@/lib/get-agent";
-import type { Property, PropertyPhoto } from "@/lib/types";
+import { getAgentProfile } from "@/lib/get-agent";
+import { mapProperty, type PropertyPhoto } from "@/lib/types";
 import LineButton from "@/components/line-button";
 import PhotoGallery from "./photo-gallery";
 import LeadForm from "./lead-form";
 import BookingForm from "./booking-form";
+
+// Status/photos/price can change any time — always read live from the DB.
+export const dynamic = "force-dynamic";
 
 export default async function PropertyDetailPage({
   params,
@@ -21,22 +24,17 @@ export default async function PropertyDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const agent = await getPublicAgent();
-  const admin = createAdminClient();
+  const agent = await getAgentProfile();
 
-  const { data: property } = await admin
-    .from("properties")
-    .select("*")
-    .eq("slug", slug)
-    .maybeSingle<Property>();
+  const propertyRows = await sql`select * from properties where slug = ${slug} limit 1`;
+  if (propertyRows.length === 0) notFound();
+  const property = mapProperty(propertyRows[0] as Record<string, unknown>);
 
-  if (!property) notFound();
-
-  const { data: photos } = await admin
-    .from("property_photos")
-    .select("*")
-    .eq("property_id", property.id)
-    .order("display_order", { ascending: true });
+  const photos = await sql`
+    select * from property_photos
+    where property_id = ${property.id}
+    order by display_order asc
+  `;
 
   const mapUrl = googleMapsEmbedUrl({
     lat: property.lat,
@@ -59,7 +57,7 @@ export default async function PropertyDetailPage({
 
       <div className="mx-auto grid max-w-5xl grid-cols-1 gap-8 px-6 py-10 lg:grid-cols-3">
         <div className="flex flex-col gap-6 lg:col-span-2">
-          <PhotoGallery photos={(photos ?? []) as PropertyPhoto[]} title={property.title} />
+          <PhotoGallery photos={photos as PropertyPhoto[]} title={property.title} />
 
           <div>
             <div className="mb-1 flex items-center gap-2">
@@ -144,7 +142,7 @@ export default async function PropertyDetailPage({
         </div>
       </div>
 
-      <LineButton lineId={agent?.line_id} />
+      <LineButton lineId={agent.line_id} />
     </main>
   );
 }

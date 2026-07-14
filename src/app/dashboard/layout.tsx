@@ -1,19 +1,17 @@
-import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getAgentProfile } from "@/lib/get-agent";
 import SignOutButton from "./sign-out-button";
 import NavLink from "./nav-link";
+
+// Every dashboard page needs a live DB read behind the session-gated
+// proxy — never statically prerender any of it.
+export const dynamic = "force-dynamic";
 
 export default async function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) redirect("/login");
+  const agent = await getAgentProfile();
 
   return (
     <div className="min-h-screen bg-paper">
@@ -26,7 +24,7 @@ export default async function DashboardLayout({
             <NavLink href="/dashboard/profile">โปรไฟล์</NavLink>
           </nav>
           <div className="flex items-center gap-3 text-sm text-paper/50">
-            <span className="hidden sm:inline">{user.email}</span>
+            <span className="hidden sm:inline">{agent.display_name}</span>
             <SignOutButton />
           </div>
         </div>

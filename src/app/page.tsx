@@ -1,10 +1,13 @@
 import Link from "next/link";
 import Image from "next/image";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { getPublicAgent } from "@/lib/get-agent";
+import { sql } from "@/lib/db";
+import { getAgentProfile } from "@/lib/get-agent";
 import { formatPrice, PROVINCES, LISTING_TYPE_LABEL, PROPERTY_TYPE_LABEL } from "@/lib/format";
-import type { Property, PropertyPhoto } from "@/lib/types";
+import { mapProperty, type Property, type PropertyPhoto } from "@/lib/types";
 import LineButton from "@/components/line-button";
+
+// Listings change independently of deploys — always read live from the DB.
+export const dynamic = "force-dynamic";
 
 export default async function Home({
   searchParams,
@@ -13,32 +16,30 @@ export default async function Home({
 }) {
   const { province, listing_type, property_type } = await searchParams;
 
-  const agent = await getPublicAgent();
-  const admin = createAdminClient();
-  let query = admin
-    .from("properties")
-    .select("*")
-    .eq("status", "available")
-    .order("created_at", { ascending: false });
+  const agent = await getAgentProfile();
 
-  if (province) query = query.eq("province", province);
-  if (listing_type) query = query.eq("listing_type", listing_type);
-  if (property_type) query = query.eq("property_type", property_type);
-
-  const { data: properties } = await query;
-  const rows = (properties ?? []) as Property[];
+  // Filtered client-side after fetch — a single agent's listing volume is
+  // small enough that this is simpler than composing dynamic SQL, and
+  // avoids a query-builder dependency for three optional equality filters.
+  const propertyRows = await sql`
+    select * from properties where status = 'available' order by created_at desc
+  `;
+  let rows = (propertyRows as Record<string, unknown>[]).map(mapProperty);
+  if (province) rows = rows.filter((p) => p.province === province);
+  if (listing_type) rows = rows.filter((p) => p.listing_type === listing_type);
+  if (property_type) rows = rows.filter((p) => p.property_type === property_type);
 
   const ids = rows.map((p) => p.id);
-  const { data: photos } = ids.length
-    ? await admin
-        .from("property_photos")
-        .select("*")
-        .in("property_id", ids)
-        .order("display_order", { ascending: true })
-    : { data: [] as PropertyPhoto[] };
+  const photoRows = ids.length
+    ? await sql`
+        select * from property_photos
+        where property_id = any(${ids})
+        order by display_order asc
+      `
+    : [];
 
   const coverByProperty = new Map<string, string>();
-  for (const photo of (photos ?? []) as PropertyPhoto[]) {
+  for (const photo of photoRows as PropertyPhoto[]) {
     if (!coverByProperty.has(photo.property_id)) {
       coverByProperty.set(photo.property_id, photo.url);
     }
@@ -123,7 +124,7 @@ export default async function Home({
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {rows.map((property) => (
+            {rows.map((property: Property) => (
               <Link
                 key={property.id}
                 href={`/property/${property.slug}`}
@@ -166,7 +167,7 @@ export default async function Home({
         )}
       </section>
 
-      <LineButton lineId={agent?.line_id} />
+      <LineButton lineId={agent.line_id} />
     </main>
   );
 }

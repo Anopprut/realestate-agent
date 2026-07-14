@@ -1,35 +1,12 @@
 import Link from "next/link";
-import { getAgentForCurrentUser } from "@/lib/get-agent";
-import { createClient } from "@/lib/supabase/server";
-import CreateAgentForm from "./create-agent-form";
+import { sql } from "@/lib/db";
+import { mapProperty } from "@/lib/types";
 import PropertyRow from "./property-row";
-import type { Property } from "@/lib/types";
 
 export default async function DashboardPage() {
-  const agent = await getAgentForCurrentUser();
-
-  if (!agent) {
-    return (
-      <div className="max-w-md">
-        <h1 className="mb-1 font-display text-lg font-semibold text-ink">
-          ตั้งค่าโปรไฟล์นายหน้า
-        </h1>
-        <p className="mb-5 text-sm text-ink-soft">
-          ใช้ชื่อนี้แสดงในหน้าเว็บสาธารณะของคุณ
-        </p>
-        <CreateAgentForm />
-      </div>
-    );
-  }
-
-  const supabase = await createClient();
-  const { data: properties } = await supabase
-    .from("properties")
-    .select("*")
-    .eq("agent_id", agent.id)
-    .order("created_at", { ascending: false });
-
-  const rows = (properties ?? []) as Property[];
+  const rows = (await sql`select * from properties order by created_at desc`).map((row) =>
+    mapProperty(row as Record<string, unknown>)
+  );
 
   return (
     <div>

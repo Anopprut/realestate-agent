@@ -1,10 +1,8 @@
-import { redirect } from "next/navigation";
-import { getAgentForCurrentUser } from "@/lib/get-agent";
+import { getAgentProfile } from "@/lib/get-agent";
 import ProfileForm from "./profile-form";
 
 export default async function ProfilePage() {
-  const agent = await getAgentForCurrentUser();
-  if (!agent) redirect("/dashboard");
+  const agent = await getAgentProfile();
 
   return (
     <div className="max-w-md">

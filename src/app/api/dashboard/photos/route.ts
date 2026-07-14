@@ -1,38 +1,28 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { put, del } from "@vercel/blob";
+import { sql } from "@/lib/db";
+import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
 
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024; // 8MB
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
-async function verifyOwnership(propertyId: string) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
-
-  // RLS on `properties` already scopes this select to the caller's own
-  // agent profile, so a non-empty result proves ownership.
-  const { data: property } = await supabase
-    .from("properties")
-    .select("id")
-    .eq("id", propertyId)
-    .maybeSingle();
-
-  return property ? property.id : null;
+async function requireAuthorized(request: Request): Promise<boolean> {
+  const cookieHeader = request.headers.get("cookie") ?? "";
+  const match = cookieHeader.match(new RegExp(`${SESSION_COOKIE}=([^;]+)`));
+  return verifySessionToken(match?.[1]);
 }
 
 export async function POST(request: Request) {
+  if (!(await requireAuthorized(request))) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 403 });
+  }
+
   const formData = await request.formData();
   const propertyId = String(formData.get("property_id") ?? "");
   const file = formData.get("photo");
 
   if (!propertyId || !(file instanceof File)) {
     return NextResponse.json({ error: "missing property_id or photo" }, { status: 400 });
-  }
-  if (!(await verifyOwnership(propertyId))) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 403 });
   }
   if (file.size > MAX_PHOTO_BYTES) {
     return NextResponse.json({ error: "รูปต้องไม่เกิน 8MB" }, { status: 400 });
@@ -41,54 +31,46 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "รองรับเฉพาะไฟล์ JPEG, PNG, WebP" }, { status: 400 });
   }
 
-  const admin = createAdminClient();
+  const properties = await sql`select id from properties where id = ${propertyId} limit 1`;
+  if (properties.length === 0) {
+    return NextResponse.json({ error: "property not found" }, { status: 404 });
+  }
+
   const ext = file.name.split(".").pop() || "jpg";
-  const path = `${propertyId}/${crypto.randomUUID()}.${ext}`;
+  const path = `properties/${propertyId}/${crypto.randomUUID()}.${ext}`;
 
-  const { error: uploadError } = await admin.storage
-    .from("property-photos")
-    .upload(path, file, { contentType: file.type });
-  if (uploadError) {
-    return NextResponse.json({ error: uploadError.message }, { status: 500 });
-  }
+  const blob = await put(path, file, { access: "public", contentType: file.type });
 
-  const { data: publicUrl } = admin.storage.from("property-photos").getPublicUrl(path);
+  const countRows = await sql`
+    select count(*)::int as count from property_photos where property_id = ${propertyId}
+  `;
+  const displayOrder = (countRows[0] as { count: number }).count;
 
-  const { count } = await admin
-    .from("property_photos")
-    .select("id", { count: "exact", head: true })
-    .eq("property_id", propertyId);
+  const inserted = await sql`
+    insert into property_photos (property_id, url, display_order)
+    values (${propertyId}, ${blob.url}, ${displayOrder})
+    returning *
+  `;
 
-  const { error: insertError, data: photo } = await admin
-    .from("property_photos")
-    .insert({ property_id: propertyId, url: publicUrl.publicUrl, display_order: count ?? 0 })
-    .select("*")
-    .single();
-
-  if (insertError) {
-    return NextResponse.json({ error: insertError.message }, { status: 500 });
-  }
-
-  return NextResponse.json({ photo });
+  return NextResponse.json({ photo: inserted[0] });
 }
 
 export async function DELETE(request: Request) {
-  const { photoId, propertyId } = (await request.json()) as {
-    photoId: string;
-    propertyId: string;
-  };
-
-  if (!photoId || !propertyId) {
-    return NextResponse.json({ error: "missing photoId or propertyId" }, { status: 400 });
-  }
-  if (!(await verifyOwnership(propertyId))) {
+  if (!(await requireAuthorized(request))) {
     return NextResponse.json({ error: "unauthorized" }, { status: 403 });
   }
 
-  const admin = createAdminClient();
-  const { error } = await admin.from("property_photos").delete().eq("id", photoId);
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  const { photoId } = (await request.json()) as { photoId: string };
+  if (!photoId) {
+    return NextResponse.json({ error: "missing photoId" }, { status: 400 });
+  }
+
+  const rows = await sql`
+    delete from property_photos where id = ${photoId} returning url
+  `;
+  const url = (rows[0] as { url: string } | undefined)?.url;
+  if (url) {
+    await del(url).catch(() => {});
   }
 
   return NextResponse.json({ ok: true });
