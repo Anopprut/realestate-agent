@@ -74,7 +74,16 @@ create table if not exists viewing_bookings (
   created_at timestamptz not null default now()
 );
 
+-- One row per public lead/booking form submission attempt, used to
+-- rate-limit by IP. Written by the public API routes only.
+create table if not exists submission_attempts (
+  id uuid primary key default gen_random_uuid(),
+  ip text,
+  created_at timestamptz not null default now()
+);
+
 create index if not exists properties_status_idx on properties (status, created_at desc);
 create index if not exists property_photos_property_idx on property_photos (property_id, display_order);
 create index if not exists leads_created_idx on leads (created_at desc);
 create index if not exists viewing_bookings_requested_idx on viewing_bookings (requested_at);
+create index if not exists submission_attempts_ip_idx on submission_attempts (ip, created_at);
